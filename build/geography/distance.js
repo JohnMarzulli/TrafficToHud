@@ -1,6 +1,8 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getNauticalMilesToStatuteMiles = exports.getStatuteMilesToNauticalMiles = exports.getDistance = void 0;
+var angles_1 = require("./angles");
+var earth_1 = require("./earth");
 var StatuteNauticalConversionFactor = 0.868976;
 /**
  * Returns the distance between two coordinates in STATUTE MILES
@@ -9,18 +11,15 @@ var StatuteNauticalConversionFactor = 0.868976;
  * @returns The distance between the two points in STATUTE MILES
  */
 function getDistance(firstPoint, otherPoint) {
-    var r = 3956; // Earth's mean radius in statute miles
-    // Convert degrees to radians
-    var toRadians = function (degrees) { return degrees * (Math.PI / 180); };
-    var firstLat = toRadians(firstPoint.latitude);
-    var otherLat = toRadians(otherPoint.latitude);
-    var firstLon = toRadians(firstPoint.longitude);
-    var otherLon = toRadians(otherPoint.longitude);
+    var firstLat = angles_1.toRadians(firstPoint.latitude);
+    var otherLat = angles_1.toRadians(otherPoint.latitude);
+    var firstLon = angles_1.toRadians(firstPoint.longitude);
+    var otherLon = angles_1.toRadians(otherPoint.longitude);
     var deltaLon = otherLon - firstLon;
     var deltaLat = otherLat - firstLat;
     var a = Math.pow(Math.sin(deltaLat / 2), 2) + Math.cos(firstLat) * Math.cos(otherLat) * Math.pow(Math.sin(deltaLon / 2), 2);
     var c = 2 * Math.asin(Math.sqrt(a));
-    return r * c; // Distance in meters
+    return earth_1.EarthRadiusStatuteMiles * c;
 }
 exports.getDistance = getDistance;
 /**

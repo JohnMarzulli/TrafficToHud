@@ -87,6 +87,11 @@ export declare class TrafficClient {
      * Uses a slightly different format so as to normalize
      * the display names.
      *
+     * Each target also includes a "Prediction" of its flight path
+     * (or null if it is on the ground or lacks track/speed).
+     * The optional `predictSeconds` query parameter controls how far
+     * ahead the prediction goes (default 60 seconds).
+     *
      * @static
      * @param {Request} req
      * @returns {TrafficResponsePackage}
