@@ -15,6 +15,8 @@ var __extends = (this && this.__extends) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.TrafficClient = void 0;
 var WebSocket = require("ws");
+var flight_path_prediction_1 = require("../traffic/flight-path-prediction");
+var track_history_1 = require("../traffic/track-history");
 var StratuxAddress = "192.168.10.1";
 var SecondsToRunTrafficGarbageCollection = 5;
 var SecondsToPurgeReport = 15;
@@ -34,6 +36,13 @@ var bearingKey = "Bearing";
 var trackKey = "Track";
 var speedKey = "Speed";
 var gnsDeltaKey = "GnssDiffFromBaroAlt";
+var speedValidKey = "Speed_valid";
+var verticalSpeedKey = "Vvel";
+var stratuxTurnRateKey = "TurnRate";
+var predictionKey = "Prediction";
+var DefaultPredictionSeconds = 60;
+var MinimumPredictionSeconds = 5;
+var MaximumPredictionSeconds = 300;
 var secondsSinceLastReportKey = "secondsSinceLastReport";
 var displayNameKey = "displayName";
 var unknownDisplayName = "UNKNOWN";
@@ -52,6 +61,7 @@ var TrafficResponsePackage = /** @class */ (function (_super) {
     return TrafficResponsePackage;
 }(Map));
 var trafficCache = new Map();
+var trackHistories = {};
 var lastWebsocketReportTime = 0;
 var WebSocketClient;
 /**
@@ -171,10 +181,100 @@ function reportTraffic(report) {
         }
         lastWebsocketReportTime = Date.now();
         trafficCache[icaoAddress_1][secondsSinceLastReportKey] = lastWebsocketReportTime;
+        recordTrackSample(icaoAddress_1, trafficCache[icaoAddress_1], lastWebsocketReportTime);
     }
     catch (e) {
         console.error("Issue merging report into cache:" + e);
     }
+}
+/**
+ * Add the target's current track to its history so that
+ * the turn rate can be estimated.
+ *
+ * @param {string} icaoAddress The target the report is for.
+ * @param {JsonPackage} mergedReport The target's report, after the latest data was merged in.
+ * @param {number} time When the report was received (ms since epoch).
+ */
+function recordTrackSample(icaoAddress, mergedReport, time) {
+    if (!isNumber(mergedReport[trackKey]) || !hasGpsKeys(mergedReport)) {
+        return;
+    }
+    if (trackHistories[icaoAddress] == null) {
+        trackHistories[icaoAddress] = new track_history_1.TrackHistory();
+    }
+    trackHistories[icaoAddress].addSample(time, mergedReport[trackKey], mergedReport[latitudeKey], mergedReport[longitudeKey]);
+}
+function isNumber(value) {
+    return typeof value === "number" && isFinite(value);
+}
+/**
+ * Get how many seconds ahead the client wants the
+ * flight path predictions to go.
+ *
+ * Uses the optional `predictSeconds` query parameter.
+ *
+ * @param {*} req The incoming request.
+ * @returns {number} The number of seconds to predict, clamped to a sane range.
+ */
+function getRequestedPredictionSeconds(req) {
+    var _a;
+    var requested = Number((_a = req === null || req === void 0 ? void 0 : req.query) === null || _a === void 0 ? void 0 : _a.predictSeconds);
+    if (!isNumber(requested) || requested <= 0) {
+        return DefaultPredictionSeconds;
+    }
+    return Math.min(MaximumPredictionSeconds, Math.max(MinimumPredictionSeconds, requested));
+}
+/**
+ * Get the turn rate for a target.
+ *
+ * Prefers the rate estimated from our own track history, falls back
+ * to a turn rate reported by Stratux (if any), and otherwise assumes straight flight.
+ */
+function getTurnRateDegreesPerSecond(icaoAddress, sourceTraffic) {
+    var history = trackHistories[icaoAddress];
+    var estimatedTurnRate = history != null
+        ? history.getTurnRateDegreesPerSecond()
+        : null;
+    if (estimatedTurnRate != null) {
+        return estimatedTurnRate;
+    }
+    return isNumber(sourceTraffic[stratuxTurnRateKey])
+        ? sourceTraffic[stratuxTurnRateKey]
+        : 0;
+}
+/**
+ * Is the target airborne and moving with a known track and speed?
+ */
+function canPredictPath(sourceTraffic) {
+    var isAirborne = !sourceTraffic[onGroundKey];
+    var hasTrack = isNumber(sourceTraffic[trackKey]);
+    var hasSpeed = sourceTraffic[speedValidKey] !== false
+        && isNumber(sourceTraffic[speedKey])
+        && sourceTraffic[speedKey] > 0;
+    return isAirborne && hasTrack && hasSpeed;
+}
+/**
+ * Build the predicted flight path for a target.
+ *
+ * @param {string} icaoAddress The target.
+ * @param {JsonPackage} sourceTraffic The raw cached report for the target.
+ * @param {number} altitude The altitude to start the prediction from.
+ * @param {number} secondsAhead How far ahead to predict.
+ * @returns The prediction, or null if the target is on the ground or lacks track/speed.
+ */
+function getPrediction(icaoAddress, sourceTraffic, altitude, secondsAhead) {
+    if (!canPredictPath(sourceTraffic)) {
+        return null;
+    }
+    return flight_path_prediction_1.predictFlightPath({
+        latitude: sourceTraffic[latitudeKey],
+        longitude: sourceTraffic[longitudeKey],
+        altitude: altitude,
+        track: sourceTraffic[trackKey],
+        speedKnots: sourceTraffic[speedKey],
+        verticalSpeedFeetPerMinute: isNumber(sourceTraffic[verticalSpeedKey]) ? sourceTraffic[verticalSpeedKey] : 0,
+        turnRateDegreesPerSecond: getTurnRateDegreesPerSecond(icaoAddress, sourceTraffic)
+    }, secondsAhead);
 }
 /**
  * Static class to package up the traffic client, websocket
@@ -209,6 +309,15 @@ var TrafficClient = /** @class */ (function () {
             }
         });
         trafficCache = newTrafficReport;
+        var now = Date.now();
+        var keptHistories = {};
+        Object.keys(trackHistories).forEach(function (icaoCode) {
+            if (icaoCode in trafficCache) {
+                trackHistories[icaoCode].prune(now);
+                keptHistories[icaoCode] = trackHistories[icaoCode];
+            }
+        });
+        trackHistories = keptHistories;
         //console.debug(`TRAFFIC:GC: Kept ${keptCount}, purged ${purgedCount}`);
     };
     /**
@@ -321,6 +430,11 @@ var TrafficClient = /** @class */ (function () {
      * Uses a slightly different format so as to normalize
      * the display names.
      *
+     * Each target also includes a "Prediction" of its flight path
+     * (or null if it is on the ground or lacks track/speed).
+     * The optional `predictSeconds` query parameter controls how far
+     * ahead the prediction goes (default 60 seconds).
+     *
      * @static
      * @param {Request} req
      * @returns {TrafficResponsePackage}
@@ -328,6 +442,7 @@ var TrafficClient = /** @class */ (function () {
      */
     TrafficClient.getTrafficReliableResponseBody = function (req) {
         var outReliableTraffic = new Map();
+        var predictionSeconds = getRequestedPredictionSeconds(req);
         Object.keys(trafficCache).forEach(function (icaoCode) {
             if (isReliableTraffic(trafficCache[icaoCode])) {
                 var displayValue = getDisplayName(trafficCache[icaoCode]);
@@ -355,6 +470,7 @@ var TrafficClient = /** @class */ (function () {
                     if (speedKey in sourceTraffic) {
                         outReliableTraffic[icaoCode][speedKey] = sourceTraffic[speedKey];
                     }
+                    outReliableTraffic[icaoCode][predictionKey] = getPrediction(icaoCode, sourceTraffic, outReliableTraffic[icaoCode][altitudeKey], predictionSeconds);
                 }
             }
         });

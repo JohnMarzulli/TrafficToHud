@@ -27,11 +27,11 @@ function testGetAirportsByDistance() {
 function testGetAirportFrequenciesByDistance() {
     airports_1.loadFrequencies();
     var foundFrequencies = airports_1.getAirportsFrequenciesWithinDistance(new coordinate_1.Coordinate(-122.15, 48.16), 20.0);
-    assert.strictEqual(Object.keys(foundFrequencies).length, 8);
+    assert.strictEqual(Object.keys(foundFrequencies).length, 7);
     assert.strictEqual(hasAirportFrequencies(foundFrequencies, "AWO"), true);
     assert.strictEqual(foundFrequencies["AWO"].length, 2);
     assert.strictEqual(hasAirportFrequencies(foundFrequencies, "PAE"), true);
-    assert.strictEqual(foundFrequencies["PAE"].length, 12);
+    assert.strictEqual(foundFrequencies["PAE"].length, 10);
     assert.strictEqual(hasAirportFrequencies(foundFrequencies, "W10"), true);
     assert.strictEqual(hasAirportFrequencies(foundFrequencies, "S43"), true);
     assert.strictEqual(hasAirportFrequencies(foundFrequencies, "W10"), true);

@@ -1,7 +1,8 @@
 "use strict";
 
-import * as assert from 'assert';
 import { Coordinate } from "../types/coordinate";
+import { toRadians } from "./angles";
+import { EarthRadiusStatuteMiles } from "./earth";
 
 const StatuteNauticalConversionFactor: number = 0.868976;
 
@@ -15,11 +16,6 @@ export function getDistance(
     firstPoint: Coordinate,
     otherPoint: Coordinate
 ): number {
-    const r = 3956; // Earth's mean radius in statute miles
-
-    // Convert degrees to radians
-    const toRadians = (degrees: number) => degrees * (Math.PI / 180);
-
     const firstLat = toRadians(firstPoint.latitude);
     const otherLat = toRadians(otherPoint.latitude);
     const firstLon = toRadians(firstPoint.longitude);
@@ -30,7 +26,7 @@ export function getDistance(
     const a = Math.sin(deltaLat / 2) ** 2 + Math.cos(firstLat) * Math.cos(otherLat) * Math.sin(deltaLon / 2) ** 2;
     const c = 2 * Math.asin(Math.sqrt(a));
 
-    return r * c; // Distance in meters
+    return EarthRadiusStatuteMiles * c;
 }
 
 /**
