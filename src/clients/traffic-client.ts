@@ -40,7 +40,7 @@ class JsonPackage extends Map<string, any> { }
 class TrafficResponsePackage extends Map<string, JsonPackage> { }
 
 let trafficCache: TrafficResponsePackage = new Map<string, JsonPackage>();
-let trackHistories: { [icaoAddress: string]: TrackHistory } = {};
+let trackHistories: { [icaoAddress: string]: TrackHistory; } = {};
 let lastWebsocketReportTime: number = 0;
 let WebSocketClient: WebSocket;
 
@@ -373,7 +373,7 @@ export class TrafficClient {
     trafficCache = newTrafficReport;
 
     const now: number = Date.now();
-    const keptHistories: { [icaoAddress: string]: TrackHistory } = {};
+    const keptHistories: { [icaoAddress: string]: TrackHistory; } = {};
     Object.keys(trackHistories).forEach(icaoCode => {
       if (icaoCode in trafficCache) {
         trackHistories[icaoCode].prune(now);
